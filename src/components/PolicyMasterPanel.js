@@ -102,17 +102,21 @@ const getTrimesterWeeks = (modulesManager) =>
  * trimester product codes (constants, overridable with the
  * "chequeSanteTrimesterProductCodes" fe-policy setting); if any of them is
  * missing, the products are sorted by code (e.g. CS-TRI1 < CS-TRI2 < CS-TRI3).
+ * When the selected product has no program id, only the configured codes are used.
  */
 const resolveTrimesterProducts = (nodes, programId, trimesterCount, modulesManager) => {
-  const candidates = nodes.filter((product) => !!programId && product?.program?.id === programId);
   const codes = readConfArray(
     modulesManager,
     "chequeSanteTrimesterProductCodes",
     CHEQUE_SANTE_TRIMESTER_PRODUCT_CODES,
   );
+  // Without a known program, only the configured codes can identify the trimester products.
+  const candidates = programId
+    ? nodes.filter((product) => product?.program?.id === programId)
+    : nodes.filter((product) => codes.includes(product?.code));
   const byCode = codes.map((code) => candidates.find((product) => product.code === code));
   if (byCode.length === trimesterCount && byCode.every(Boolean)) return byCode;
-  if (candidates.length !== trimesterCount) return [];
+  if (!programId || candidates.length !== trimesterCount) return [];
   return [...candidates].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
 };
 
