@@ -27,3 +27,11 @@ export const POLICY_RENEWALS_REPORT_SORTING_CRITERIA = [
     POLICY_RENEWALS_REPORT_SORTING_CRITERION_OFFICER
 ]
 export const PREGNANCY_AGE = _.range(1, 43)
+
+// Chèque Santé: pregnancy weeks covered by each trimester product (index 0 = 1st trimester).
+// Can be overridden with the "chequeSanteTrimesterWeeks" fe-policy setting.
+export const CHEQUE_SANTE_TRIMESTER_WEEKS = [[1, 15], [16, 27], [28, 42]];
+// Chèque Santé: trimester product codes, ordered 1st, 2nd, 3rd.
+// Can be overridden with the "chequeSanteTrimesterProductCodes" fe-policy setting.
+// If any code is not found in the selected product's program, products are ordered by code instead.
+export const CHEQUE_SANTE_TRIMESTER_PRODUCT_CODES = ["CSU-CST1", "CSU-CST2", "CSU-CST3"];

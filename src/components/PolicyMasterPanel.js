@@ -36,6 +36,7 @@ import {
   TextInput,
   coreAlert,
   graphqlWithVariables,
+  useModulesManager,
 } from "@openimis/fe-core";
 import {
   policyLabel,
@@ -45,6 +46,7 @@ import {
   canForcePolicyExpiration,
 } from "../utils/utils";
 import { deletePolicy, suspendPolicy, forcePolicyExpiration } from "../actions";
+import { CHEQUE_SANTE_TRIMESTER_PRODUCT_CODES, CHEQUE_SANTE_TRIMESTER_WEEKS } from "../constants";
 
 const styles = (theme) => ({
   paper: theme.paper.paper,
@@ -57,36 +59,70 @@ const POLICY_POLICY_PANELS_CONTRIBUTION_KEY = "policy.Policy.panels";
 
 const CHEQUE_SANTE_PRODUCTS_QUERY = `
   query ChequeSanteTrimesterProducts($location: Int, $enrollmentDate: DateTime) {
-    firstTrimester: products(code: "CS-TRI1", first: 1, location: $location, dateFrom_Lte: $enrollmentDate, dateTo_Gte: $enrollmentDate) {
-      edges { node { ...TrimesterProductFields } }
+    products(location: $location, dateFrom_Lte: $enrollmentDate, dateTo_Gte: $enrollmentDate) {
+      edges {
+        node {
+          id
+          uuid
+          code
+          name
+          maxMembers
+          dateFrom
+          dateTo
+          validityFrom
+          validityTo
+          location { id }
+          program { id code idProgram nameProgram validityDateFrom }
+          ageMinimal
+          ageMaximal
+        }
+      }
     }
-    secondTrimester: products(code: "CS-TRI2", first: 1, location: $location, dateFrom_Lte: $enrollmentDate, dateTo_Gte: $enrollmentDate) {
-      edges { node { ...TrimesterProductFields } }
-    }
-    thirdTrimester: products(code: "CS-TRI3", first: 1, location: $location, dateFrom_Lte: $enrollmentDate, dateTo_Gte: $enrollmentDate) {
-      edges { node { ...TrimesterProductFields } }
-    }
-  }
-
-  fragment TrimesterProductFields on ProductGQLType {
-    id
-    uuid
-    code
-    name
-    maxMembers
-    dateFrom
-    dateTo
-    validityFrom
-    validityTo
-    location { id }
-    program { id code idProgram nameProgram validityDateFrom }
-    ageMinimal
-    ageMaximal
   }
 `;
 
-const ChequeSantePregnancyAgePicker = ({ value, readOnly, onChange, locationId, enrollmentDate }) => {
+const readConfArray = (modulesManager, key, defaultValue) => {
+  let value = modulesManager.getConf("fe-policy", key, defaultValue);
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch (e) {
+      return defaultValue;
+    }
+  }
+  return Array.isArray(value) ? value : defaultValue;
+};
+
+const getTrimesterWeeks = (modulesManager) =>
+  readConfArray(modulesManager, "chequeSanteTrimesterWeeks", CHEQUE_SANTE_TRIMESTER_WEEKS);
+
+/**
+ * Resolve the trimester products (ordered 1st, 2nd, 3rd) among the products
+ * of the same program as the selected product. The order comes from the
+ * trimester product codes (constants, overridable with the
+ * "chequeSanteTrimesterProductCodes" fe-policy setting); if any of them is
+ * missing, the products are sorted by code (e.g. CS-TRI1 < CS-TRI2 < CS-TRI3).
+ * When the selected product has no program id, only the configured codes are used.
+ */
+const resolveTrimesterProducts = (nodes, programId, trimesterCount, modulesManager) => {
+  const codes = readConfArray(
+    modulesManager,
+    "chequeSanteTrimesterProductCodes",
+    CHEQUE_SANTE_TRIMESTER_PRODUCT_CODES,
+  );
+  // Without a known program, only the configured codes can identify the trimester products.
+  const candidates = programId
+    ? nodes.filter((product) => product?.program?.id === programId)
+    : nodes.filter((product) => codes.includes(product?.code));
+  const byCode = codes.map((code) => candidates.find((product) => product.code === code));
+  if (byCode.length === trimesterCount && byCode.every(Boolean)) return byCode;
+  if (!programId || candidates.length !== trimesterCount) return [];
+  return [...candidates].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+};
+
+const ChequeSantePregnancyAgePicker = ({ value, readOnly, onChange, locationId, enrollmentDate, programId }) => {
   const dispatch = useDispatch();
+  const modulesManager = useModulesManager();
   const [query, setQuery] = useState({ data: null, isLoading: true, error: null });
   const numericLocationId = Number(locationId);
   const location = Number.isInteger(numericLocationId) && numericLocationId > 0 ? numericLocationId : null;
@@ -112,10 +148,10 @@ const ChequeSantePregnancyAgePicker = ({ value, readOnly, onChange, locationId, 
   }, [dispatch, location, enrollmentDateTime]);
 
   const { data, isLoading, error } = query;
-  const products = ["firstTrimester", "secondTrimester", "thirdTrimester"]
-    .map((key) => data?.[key]?.edges?.[0]?.node)
-    .filter(Boolean);
-  const productsAvailable = products.length === 3;
+  const trimesterWeeks = getTrimesterWeeks(modulesManager);
+  const nodes = data?.products?.edges?.map((edge) => edge.node) ?? [];
+  const products = resolveTrimesterProducts(nodes, programId, trimesterWeeks.length, modulesManager);
+  const productsAvailable = products.length === trimesterWeeks.length && products.every(Boolean);
 
   return (
     <>
@@ -189,16 +225,9 @@ class PolicyMasterPanel extends FormPanel {
     const currentProduct = this.props.edited?.product;
 
     if (currentProduct) {
-      let targetCode = null;
-      if (ageNum >= 1 && ageNum <= 15) {
-        targetCode = "CS-TRI1";
-      } else if (ageNum >= 16 && ageNum <= 27) {
-        targetCode = "CS-TRI2";
-      } else if (ageNum >= 28 && ageNum <= 42) {
-        targetCode = "CS-TRI3";
-      }
-
-      const targetProduct = products.find((product) => product.code === targetCode);
+      const trimester = getTrimesterWeeks(this.props.modulesManager)
+        .findIndex(([min, max]) => ageNum >= min && ageNum <= max);
+      const targetProduct = trimester >= 0 ? products[trimester] : null;
       if (targetProduct && currentProduct.code !== targetProduct.code) {
         updates.product = targetProduct;
       }
@@ -531,6 +560,7 @@ class PolicyMasterPanel extends FormPanel {
                           : 0
                       }
                       enrollmentDate={edited?.enrollDate ?? null}
+                      programId={edited.product?.program?.id}
                     />
                   </Grid>
                 </>
