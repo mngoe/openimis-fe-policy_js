@@ -46,6 +46,7 @@ class PolicyForm extends Component {
     confirmProduct: false,
     contributionPlan: {},
     isPeriodicityModified: false, // Ajoutez ce flag
+    hasLoadedPolicyExpiryDate: false,
   };
 
   _newPolicy() {
@@ -146,6 +147,7 @@ class PolicyForm extends Component {
           lockNew: false,
           newPolicy: !this.props.renew,
           renew: false,
+          hasLoadedPolicyExpiryDate: !!policy.expiryDate,
         }
 
       );
@@ -154,7 +156,11 @@ class PolicyForm extends Component {
       !_.isEqual(prevState.policy.enrollDate, this.state.policy.enrollDate) ||
       !_.isEqual(prevState.policy.periodicity, this.state.policy.periodicity)
     ) {
-      if (!this.props.readOnly && !!this.state.policy.contributionPlan) {
+      if (
+        !this.props.readOnly &&
+        !!this.state.policy.contributionPlan &&
+        !this.state.hasLoadedPolicyExpiryDate
+      ) {
         this.props.fetchPolicyValues(this.state.policy);
       }
     } else if (
@@ -177,6 +183,7 @@ class PolicyForm extends Component {
         newPolicy: true,
         lockNew: false,
         policy_uuid: null,
+        hasLoadedPolicyExpiryDate: false,
       });
     } else if (prevProps.submittingMutation && !this.props.submittingMutation) {
       this.props.journalize(this.props.mutation);
@@ -186,6 +193,7 @@ class PolicyForm extends Component {
         (state, props) => ({
           renew: this.props.renew,
           policy: this._renewPolicy(state.policy),
+          hasLoadedPolicyExpiryDate: false,
         }),
         (e) => this.props.fetchPolicyValues(this.state.policy)
       );
@@ -230,6 +238,7 @@ class PolicyForm extends Component {
     this.setState((state) => ({
       policy: { ...state.policy, ...p },
       isPeriodicityModified: p.periodicity !== undefined ? true : state.isPeriodicityModified,
+      hasLoadedPolicyExpiryDate: false,
     }));
   };
 
