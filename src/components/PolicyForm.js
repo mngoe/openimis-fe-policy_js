@@ -246,15 +246,16 @@ class PolicyForm extends Component {
 
     if (this.state.dob && this.state.policy && this.state.policy.product) {
       let Age = this.verifyAge(this.state.dob)
-      if (this.state.policy.product.ageMaximal != null && this.state.policy.product.ageMaximal != 0 && 
-        this.state.policy.product.ageMinimal != null && this.state.policy.product.ageMinimal != 0
-      ) {
-        if (Age < this.state.policy.product.ageMinimal || Age > this.state.policy.product.ageMaximal) {
+      // An age limit of 0 means "no limit", as for the age alert of the master panel (_checkAge):
+      // a product with ageMinimal 0 and ageMaximal 10 must block an insuree of 36.
+      const { ageMinimal, ageMaximal } = this.state.policy.product;
+      if (!!ageMaximal && !!ageMinimal) {
+        if (Age < ageMinimal || Age > ageMaximal) {
           return false;
         }
-      } else if (this.state.policy.product.ageMinimal == null && this.state.policy.product.ageMaximal != null && Age >= this.state.policy.product.ageMaximal) {
+      } else if (!ageMinimal && !!ageMaximal && Age >= ageMaximal) {
         return false;
-      } else if (this.state.policy.product.ageMaximal == null && this.state.policy.product.ageMinimal != null && Age <= this.state.policy.product.ageMinimal) {
+      } else if (!ageMaximal && !!ageMinimal && Age <= ageMinimal) {
         return false;
       }
 
